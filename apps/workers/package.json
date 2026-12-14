@@ -1,0 +1,19 @@
+{
+  "name": "@loomcad/workers",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Background job workers (BullMQ on Redis). Milestone 1 skeleton: queues + job lifecycle; processors are stubs.",
+  "main": "./src/queues.ts",
+  "types": "./src/queues.ts",
+  "exports": { ".": "./src/queues.ts" },
+  "scripts": {
+    "dev": "tsx watch --env-file=../../packages/database/.env src/index.ts",
+    "start": "tsx --env-file=../../packages/database/.env src/index.ts",
+    "typecheck": "tsc --noEmit -p tsconfig.json"
+  },
+  "dependencies": {
+    "@loomcad/database": "*",
+    "bullmq": "^5.56.0"
+  }
+}

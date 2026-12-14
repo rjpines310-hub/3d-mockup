@@ -1,0 +1,47 @@
+{
+  "artboards": [
+    {
+      "file": "Main.dc.html",
+      "x": 0,
+      "y": 0,
+      "w": 1280,
+      "h": 960,
+      "title": "DropMesh logo"
+    },
+    {
+      "file": "Bold.dc.html",
+      "x": 1360,
+      "y": 0,
+      "w": 1280,
+      "h": 960,
+      "title": "DropMesh — bold"
+    },
+    {
+      "file": "Concepts.dc.html",
+      "x": 0,
+      "y": 1080,
+      "w": 1280,
+      "h": 960,
+      "title": "Six new directions"
+    },
+    {
+      "file": "Final.dc.html",
+      "x": 1360,
+      "y": 1080,
+      "w": 1280,
+      "h": 1120,
+      "title": "Final — Flat → 3D"
+    },
+    {
+      "file": "Palettes.dc.html",
+      "x": 0,
+      "y": 2320,
+      "w": 1280,
+      "h": 920,
+      "title": "Palette options"
+    }
+  ],
+  "launch": {
+    "view": "canvas"
+  }
+}

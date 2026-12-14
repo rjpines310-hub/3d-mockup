@@ -1,0 +1,40 @@
+{
+  "name": "dropmesh",
+  "private": true,
+  "version": "0.1.0",
+  "description": "DropMesh: 3D apparel design and garment development SaaS",
+  "workspaces": [
+    "packages/*",
+    "apps/*"
+  ],
+  "scripts": {
+    "dev": "npm run dev -w @loomcad/web",
+    "dev:api": "npm run dev -w @loomcad/api",
+    "db:start": "npm run db:start -w @loomcad/database",
+    "db:push": "npm run db:push -w @loomcad/database",
+    "db:seed": "npm run db:seed -w @loomcad/database",
+    "test": "vitest run",
+    "typecheck": "tsc --noEmit -p packages/shared-types/tsconfig.json && tsc --noEmit -p packages/geometry-engine/tsconfig.json && tsc --noEmit -p packages/measurement-engine/tsconfig.json && tsc --noEmit -p packages/pattern-engine/tsconfig.json && tsc --noEmit -p packages/garment-engine/tsconfig.json && tsc --noEmit -p packages/material-engine/tsconfig.json && tsc --noEmit -p packages/design-engine/tsconfig.json && tsc --noEmit -p packages/canvas-engine/tsconfig.json && tsc --noEmit -p packages/subscription-engine/tsconfig.json && npm run typecheck -w @loomcad/web -w @loomcad/api -w @loomcad/workers",
+    "build": "npm run build -w @loomcad/web",
+    "test:e2e": "node scripts/e2e-studio.mjs && node scripts/e2e-project.mjs",
+    "dev:workers": "npm run dev -w @loomcad/workers",
+    "db:migrate": "npm run db:migrate -w @loomcad/database"
+  },
+  "devDependencies": {
+    "typescript": "~5.9.3",
+    "vitest": "^3.2.7",
+    "@types/node": "^22.10.0",
+    "tsx": "^4.19.0",
+    "playwright-core": "1.55.0"
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "allowScripts": {
+    "esbuild@0.28.2": true,
+    "@prisma/client@6.19.3": true,
+    "prisma@6.19.3": true,
+    "@embedded-postgres/windows-x64@17.12.0-beta.19": true,
+    "@prisma/engines@6.19.3": true
+  }
+}

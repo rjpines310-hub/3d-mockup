@@ -1,0 +1,270 @@
+@import 'tailwindcss';
+
+@custom-variant dark (&:where(.dark, .dark *));
+
+@theme {
+  --font-sans: 'Inter', ui-sans-serif, system-ui, sans-serif;
+  --font-mono: 'JetBrains Mono', ui-monospace, monospace;
+
+  --font-display: 'Unbounded', 'Inter', ui-sans-serif, sans-serif;
+
+  /* DropMesh brand: Forest #1F4D3A, Cream #F3EEE3, Deep forest #12301F, Sage #8FA89A. */
+  --color-brand-forest: #1f4d3a;
+  --color-brand-cream: #f3eee3;
+  --color-brand-deep: #12301f;
+  --color-brand-sage: #8fa89a;
+
+  --color-bg: #0b110e;
+  --color-panel: #101814;
+  --color-panel-2: #141e19;
+  --color-elevated: #1a261f;
+  --color-border: #213029;
+  --color-border-strong: #2c3d34;
+  --color-fg: #ece8de;
+  --color-muted: #94a198;
+  --color-faint: #64736a;
+  --color-accent: #a3c2b0;
+  --color-accent-strong: #8fa89a;
+  --color-on-accent: #0b110e;
+  --color-success: #6fd3a0;
+  --color-warning: #f2b45a;
+  --color-danger: #f26d6d;
+  /* Chart series colour (validated: lightness band, chroma, 3:1 vs panel). */
+  --color-series: #3fa77a;
+}
+
+html,
+body,
+#root {
+  height: 100%;
+}
+
+body {
+  margin: 0;
+  background: var(--color-bg);
+  color: var(--color-fg);
+  font-family: var(--font-sans);
+  font-size: 13px;
+  -webkit-font-smoothing: antialiased;
+  font-feature-settings: 'cv11', 'ss01';
+}
+
+* {
+  scrollbar-width: thin;
+  scrollbar-color: #2c3d34 transparent;
+}
+
+input[type='number']::-webkit-inner-spin-button {
+  opacity: 0.4;
+}
+
+input[type='color'] {
+  -webkit-appearance: none;
+  border: none;
+  padding: 0;
+  background: transparent;
+  cursor: pointer;
+}
+input[type='color']::-webkit-color-swatch-wrapper {
+  padding: 0;
+}
+input[type='color']::-webkit-color-swatch {
+  border: 1px solid #2c3d34;
+  border-radius: 6px;
+}
+
+.checker {
+  background-image: linear-gradient(45deg, #1d2922 25%, transparent 25%), linear-gradient(-45deg, #1d2922 25%, transparent 25%),
+    linear-gradient(45deg, transparent 75%, #1d2922 75%), linear-gradient(-45deg, transparent 75%, #1d2922 75%);
+  background-size: 12px 12px;
+  background-position: 0 0, 0 6px, 6px -6px, -6px 0;
+  background-color: #141e19;
+}
+
+/* Light theme (used by the Artwork Designer's theme toggle). */
+html.light {
+  --color-bg: #f3eee3;
+  --color-panel: #faf8f3;
+  --color-panel-2: #f6f2ea;
+  --color-elevated: #ebe5d8;
+  --color-border: #e2dacb;
+  --color-border-strong: #cfc5b2;
+  --color-fg: #12301f;
+  --color-muted: #5b6b60;
+  --color-faint: #8a968d;
+  --color-accent: #1f4d3a;
+  --color-accent-strong: #12301f;
+  --color-on-accent: #f3eee3;
+  --color-series: #2a8560;
+  color-scheme: light;
+}
+html.light .checker {
+  background-image: linear-gradient(45deg, #e6dfd0 25%, transparent 25%), linear-gradient(-45deg, #e6dfd0 25%, transparent 25%),
+    linear-gradient(45deg, transparent 75%, #e6dfd0 75%), linear-gradient(-45deg, transparent 75%, #e6dfd0 75%);
+  background-color: #faf8f3;
+}
+html.light input[type='color']::-webkit-color-swatch {
+  border-color: #cfc5b2;
+}
+
+/* ───────── Public marketing site (cream / forest) ───────── */
+.mk {
+  font-size: 14px;
+}
+.mk-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+  height: 2.375rem;
+  padding: 0 1rem;
+  border-radius: 0.6rem;
+  font-size: 13.5px;
+  font-weight: 600;
+  white-space: nowrap;
+  transition: background-color 0.15s, color 0.15s, border-color 0.15s, transform 0.15s;
+}
+.mk-btn:active {
+  transform: translateY(1px);
+}
+.mk-btn:focus-visible {
+  outline: 2px solid var(--color-brand-sage);
+  outline-offset: 2px;
+}
+.mk-btn-lg {
+  height: 3rem;
+  padding: 0 1.4rem;
+  font-size: 15px;
+  border-radius: 0.75rem;
+}
+.mk-btn-primary {
+  background: var(--color-brand-forest);
+  color: var(--color-brand-cream);
+}
+.mk-btn-primary:hover {
+  background: var(--color-brand-deep);
+}
+.mk-btn-ghost {
+  color: var(--color-brand-deep);
+}
+.mk-btn-ghost:hover {
+  background: rgb(18 48 31 / 0.06);
+}
+.mk-btn-outline {
+  border: 1px solid rgb(18 48 31 / 0.2);
+  color: var(--color-brand-deep);
+}
+.mk-btn-outline:hover {
+  border-color: rgb(18 48 31 / 0.45);
+}
+.mk-btn-cream {
+  background: var(--color-brand-cream);
+  color: var(--color-brand-deep);
+}
+.mk-btn-cream:hover {
+  background: #fff;
+}
+.mk-btn-outline-cream {
+  border: 1px solid rgb(243 238 227 / 0.25);
+  color: var(--color-brand-cream);
+}
+.mk-btn-outline-cream:hover {
+  border-color: rgb(243 238 227 / 0.6);
+  background: rgb(243 238 227 / 0.05);
+}
+.mk-input {
+  width: 100%;
+  height: 2.6rem;
+  border-radius: 0.6rem;
+  border: 1px solid rgb(18 48 31 / 0.18);
+  background: #fffdf8;
+  padding: 0 0.85rem;
+  font-size: 14px;
+  color: var(--color-brand-deep);
+}
+.mk-input:focus {
+  outline: none;
+  border-color: var(--color-brand-forest);
+  box-shadow: 0 0 0 3px rgb(31 77 58 / 0.15);
+}
+textarea.mk-input {
+  height: auto;
+  padding: 0.65rem 0.85rem;
+}
+.mk-prose h2 {
+  font-family: var(--font-display);
+  font-size: 19px;
+  font-weight: 600;
+  letter-spacing: -0.02em;
+  margin: 2rem 0 0.6rem;
+}
+.mk-prose p,
+.mk-prose li {
+  font-size: 14.5px;
+  line-height: 1.7;
+  color: rgb(18 48 31 / 0.78);
+}
+.mk-prose ul {
+  list-style: disc;
+  padding-left: 1.2rem;
+  margin: 0.5rem 0;
+}
+
+/* Light sweep across buttons (motion.tsx MagneticButton, .shimmer anywhere). */
+@property --a {
+  syntax: '<angle>';
+  inherits: false;
+  initial-value: 0deg;
+}
+.shimmer::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(110deg, transparent 30%, rgb(255 255 255 / 0.35) 50%, transparent 70%);
+  transform: translateX(-120%);
+  animation: dm-shimmer 3.2s ease-in-out infinite;
+  pointer-events: none;
+}
+@keyframes dm-shimmer {
+  0%, 55% { transform: translateX(-120%); }
+  100% { transform: translateX(120%); }
+}
+.auth-input {
+  height: 2.75rem;
+  width: 100%;
+  border-radius: 0.65rem;
+  border: 1px solid rgb(243 238 227 / 0.1);
+  background: rgb(243 238 227 / 0.04);
+  padding: 0 0.9rem;
+  font-size: 14px;
+  color: var(--color-fg);
+  transition: border-color 0.2s, box-shadow 0.2s, background-color 0.2s;
+}
+.auth-input::placeholder { color: var(--color-faint); }
+.auth-input:focus {
+  outline: none;
+  border-color: rgb(143 168 154 / 0.7);
+  background: rgb(243 238 227 / 0.06);
+  box-shadow: 0 0 0 4px rgb(143 168 154 / 0.15), 0 0 30px -6px rgb(143 168 154 / 0.5);
+}
+@media (prefers-reduced-motion: reduce) {
+  .shimmer::after { animation: none; }
+}
+
+/* Auth forms: fields rise in one after another. */
+.auth-stagger form > *, .auth-stagger > a, .auth-stagger > div:not(:first-child) {
+  animation: dm-rise 0.6s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+.auth-stagger form > *:nth-child(1) { animation-delay: 0.35s; }
+.auth-stagger form > *:nth-child(2) { animation-delay: 0.42s; }
+.auth-stagger form > *:nth-child(3) { animation-delay: 0.49s; }
+.auth-stagger form > *:nth-child(4) { animation-delay: 0.56s; }
+.auth-stagger form > *:nth-child(5) { animation-delay: 0.63s; }
+.auth-stagger form > *:nth-child(6) { animation-delay: 0.7s; }
+.auth-stagger form > *:nth-child(n + 7) { animation-delay: 0.77s; }
+@keyframes dm-rise {
+  from { opacity: 0; transform: translateY(14px); filter: blur(6px); }
+  to { opacity: 1; transform: none; filter: none; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .auth-stagger form > * { animation: none; }
+}

@@ -1,0 +1,24 @@
+// Dev helper: import a reference GLB through the UI and screenshot.  node scripts/shot-reference.mjs <file.glb> [mode] [outDir]
+import { chromium } from 'playwright-core';
+import { existsSync, mkdirSync } from 'node:fs';
+const [FILE, MODE = 'beside', OUT = '.data/shots'] = process.argv.slice(2);
+mkdirSync(OUT, { recursive: true });
+const exe = ['C:/Program Files/Google/Chrome/Application/chrome.exe'].find(existsSync);
+const browser = await chromium.launch({ executablePath: exe, headless: true, args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'] });
+const page = await browser.newPage({ viewport: { width: 1500, height: 1000 } });
+page.on('pageerror', (e) => console.log('pageerror', e.message));
+await page.goto('http://127.0.0.1:5173/studio', { waitUntil: 'networkidle' });
+await page.waitForFunction(() => window.__loomcad?.bridge?.panelMesh, null, { timeout: 30000 });
+await page.getByRole('tab', { name: /garment/i }).first().click();
+await page.locator('input[type=file][accept*=".glb"]').nth(1).setInputFiles(FILE);
+await page.waitForFunction(() => !!window.__loomcad.store.getState().doc.referenceModel, null, { timeout: 60000 });
+const d = await page.evaluate(() => { const s = window.__loomcad.store.getState(); return { t: s.doc.garmentTemplateId, c: s.doc.colorHex, m: s.doc.measurements }; });
+console.log(JSON.stringify(d));
+await page.evaluate((m) => window.__loomcad.store.getState().setViewport({ reference: m }), MODE);
+await page.waitForFunction(() => window.__loomcad.store.getState().drapeStatus === 'live', null, { timeout: 120000 }).catch(() => console.log('drape not live'));
+await page.waitForTimeout(2500);
+await page.evaluate(() => window.__loomcad.store.getState().requestView('front'));
+await page.waitForTimeout(2500);
+const name = FILE.split(/[\/]/).pop().replace('.glb', '');
+await page.screenshot({ path: `${OUT}/ref-${name}-${MODE}.png` });
+await browser.close();

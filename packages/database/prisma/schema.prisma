@@ -1,0 +1,943 @@
+// DropMesh relational model (internal package scope: @loomcad).
+// Normalised tables for identity, tenancy, projects and pattern topology;
+// JSONB for garment-specific configuration that varies per template.
+// Large binaries (models, textures, artwork, exports) live in object storage —
+// rows only hold storage keys.
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// ───────────────────────────── Identity & tenancy ─────────────────────────────
+
+enum PlatformRole {
+  USER
+  SUPPORT
+  ADMIN
+}
+
+enum UserStatus {
+  ACTIVE
+  SUSPENDED
+}
+
+enum AccountType {
+  INDIVIDUAL
+  BRAND
+  MANUFACTURER
+}
+
+model User {
+  id              String       @id @default(uuid())
+  email           String       @unique
+  name            String
+  /// null for accounts that only sign in with Google.
+  passwordHash    String?
+  googleId        String?      @unique
+  emailVerifiedAt DateTime?
+  accountType     AccountType  @default(INDIVIDUAL)
+  platformRole    PlatformRole @default(USER)
+  status          UserStatus   @default(ACTIVE)
+  suspendedReason String?
+  onboardedAt     DateTime?
+  lastLoginAt     DateTime?
+  /// Bumped on password change / reset / suspension: older session tokens stop working.
+  sessionVersion  Int          @default(0)
+  deletedAt       DateTime?
+  createdAt       DateTime     @default(now())
+  updatedAt       DateTime     @updatedAt
+
+  profile        UserProfile?
+  authTokens     AuthToken[]
+  notifications  Notification[]
+  tickets        SupportTicket[]
+  ticketMessages SupportMessage[]
+  exportJobs     ExportJob[]
+
+  memberships     OrganizationMembership[]
+  projects        Project[]                @relation("ProjectCreator")
+  projectVersions ProjectVersion[]
+  assets          ArtworkAsset[]
+  auditLogs       AuditLog[]
+  avatars         Avatar[]
+
+  @@index([createdAt])
+  @@index([status])
+}
+
+model UserProfile {
+  userId            String   @id
+  avatarKey         String?
+  jobTitle          String?
+  phone             String?
+  country           String?
+  timezone          String?
+  /// { unit: "cm" | "in", defaultFit, ... }
+  preferences       Json     @default("{}")
+  /// { productUpdates, billing, usageWarnings, support } booleans
+  notificationPrefs Json     @default("{}")
+  updatedAt         DateTime @updatedAt
+  user              User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+enum AuthTokenType {
+  EMAIL_VERIFY
+  PASSWORD_RESET
+}
+
+/// Single-use tokens. Only a SHA-256 hash of the token is stored.
+model AuthToken {
+  id        String        @id @default(uuid())
+  userId    String
+  type      AuthTokenType
+  tokenHash String        @unique
+  expiresAt DateTime
+  usedAt    DateTime?
+  createdAt DateTime      @default(now())
+  user      User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, type])
+}
+
+model Organization {
+  id        String   @id @default(uuid())
+  name      String
+  slug      String   @unique
+  /// Legacy label; billing truth lives in Subscription.
+  plan      String   @default("free")
+  website   String?
+  country   String?
+  settings  Json     @default("{}")
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  memberships      OrganizationMembership[]
+  roles            Role[]
+  projects         Project[]
+  fabrics          Fabric[]
+  templates        GarmentTemplate[]
+  assets           ArtworkAsset[]
+  auditLogs        AuditLog[]
+  avatars          Avatar[]
+  folders          AssetFolder[]
+  subscription     Subscription?
+  payments         Payment[]
+  invoices         Invoice[]
+  paymentCustomers PaymentCustomer[]
+  checkoutSessions CheckoutSession[]
+  usageRecords     UsageRecord[]
+  tickets          SupportTicket[]
+}
+
+enum OrgRole {
+  OWNER
+  ADMIN
+  DESIGNER
+  VIEWER
+}
+
+model OrganizationMembership {
+  id             String       @id @default(uuid())
+  userId         String
+  organizationId String
+  role           OrgRole      @default(DESIGNER)
+  /// Optional custom role overriding the built-in role's permissions.
+  customRoleId   String?
+  createdAt      DateTime     @default(now())
+  user           User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  customRole     Role?        @relation(fields: [customRoleId], references: [id], onDelete: SetNull)
+
+  @@unique([userId, organizationId])
+  @@index([organizationId])
+}
+
+model Role {
+  id             String                   @id @default(uuid())
+  organizationId String
+  name           String
+  description    String?
+  organization   Organization             @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  permissions    RolePermission[]
+  memberships    OrganizationMembership[]
+
+  @@unique([organizationId, name])
+}
+
+model Permission {
+  id          String           @id @default(uuid())
+  key         String           @unique // e.g. "project:write"
+  description String
+  roles       RolePermission[]
+}
+
+model RolePermission {
+  roleId       String
+  permissionId String
+  role         Role       @relation(fields: [roleId], references: [id], onDelete: Cascade)
+  permission   Permission @relation(fields: [permissionId], references: [id], onDelete: Cascade)
+
+  @@id([roleId, permissionId])
+}
+
+// ───────────────────────────── Garment library ─────────────────────────────
+
+model GarmentCategory {
+  id        String            @id // e.g. "tops"
+  name      String
+  sortOrder Int               @default(0)
+  templates GarmentTemplate[]
+}
+
+model GarmentTemplate {
+  id              String                  @id // e.g. "tshirt-classic"
+  /// null = system template available to every organisation
+  organizationId  String?
+  categoryId      String
+  name            String
+  description     String
+  status          String                  @default("planned") // available | planned
+  /// Template-specific construction rules, panel list, design zones (JSONB).
+  config          Json                    @default("{}")
+  /// Object-storage key of an optional reference GLB.
+  modelKey        String?
+  createdAt       DateTime                @default(now())
+  updatedAt       DateTime                @updatedAt
+  category        GarmentCategory         @relation(fields: [categoryId], references: [id])
+  organization    Organization?           @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  measurementDefs MeasurementDefinition[]
+  sizeCharts      SizeChart[]
+  gradingRules    SizeGradingRule[]
+  printZones      PrintZone[]
+  garments        Garment[]
+}
+
+model MeasurementDefinition {
+  id          String          @id @default(uuid())
+  templateId  String
+  key         String
+  label       String
+  description String
+  kind        String // finished | body | construction
+  group       String
+  minCm       Float
+  maxCm       Float
+  template    GarmentTemplate @relation(fields: [templateId], references: [id], onDelete: Cascade)
+
+  @@unique([templateId, key])
+}
+
+model SizeChart {
+  id         String          @id @default(uuid())
+  templateId String
+  fit        String // mens | womens | unisex
+  name       String
+  /// { "XS": { "chestWidth": 48, ... }, ... }
+  values     Json
+  template   GarmentTemplate @relation(fields: [templateId], references: [id], onDelete: Cascade)
+
+  @@unique([templateId, fit, name])
+}
+
+model SizeGradingRule {
+  id             String          @id @default(uuid())
+  templateId     String
+  measurementKey String
+  baseSize       String
+  stepCm         Float
+  breakSize      String?
+  breakStepCm    Float?
+  template       GarmentTemplate @relation(fields: [templateId], references: [id], onDelete: Cascade)
+
+  @@unique([templateId, measurementKey])
+}
+
+model PrintZone {
+  id         String          @id @default(uuid())
+  templateId String
+  key        String // e.g. "front-center"
+  name       String
+  panelId    String
+  /// Bounds expressed relative to measurements (JSONB formula/rect).
+  bounds     Json
+  template   GarmentTemplate @relation(fields: [templateId], references: [id], onDelete: Cascade)
+
+  @@unique([templateId, key])
+}
+
+// ───────────────────────────── Projects ─────────────────────────────
+
+enum ProjectStatus {
+  DRAFT
+  IN_REVIEW
+  APPROVED
+  ARCHIVED
+}
+
+model Project {
+  id                String           @id @default(uuid())
+  organizationId    String
+  createdById       String
+  name              String
+  description       String?
+  status            ProjectStatus    @default(DRAFT)
+  garmentTemplateId String
+  /// Garment category of the template (denormalised for filtering).
+  category          String?
+  /// Current working DesignDocument (JSONB). Versions snapshot this.
+  document          Json?
+  thumbnailKey      String?
+  /// Soft delete: hidden from the customer, purged by the retention job.
+  deletedAt         DateTime?
+  createdAt         DateTime         @default(now())
+  updatedAt         DateTime         @updatedAt
+  organization      Organization     @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  createdBy         User             @relation("ProjectCreator", fields: [createdById], references: [id])
+  versions          ProjectVersion[]
+  garments          Garment[]
+  assets            ArtworkAsset[]
+  techPacks         TechnicalPack[]
+  exportJobs        ExportJob[]
+  simulationJobs    SimulationJob[]
+
+  @@index([organizationId, updatedAt])
+  @@index([organizationId, status])
+}
+
+model ProjectVersion {
+  id          String   @id @default(uuid())
+  projectId   String
+  number      Int
+  label       String?
+  /// Written by autosave checkpoints (pruned more aggressively than manual versions).
+  auto        Boolean  @default(false)
+  document    Json
+  createdById String
+  createdAt   DateTime @default(now())
+  project     Project  @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  createdBy   User     @relation(fields: [createdById], references: [id])
+
+  @@unique([projectId, number])
+}
+
+/// A garment instance inside a project (a project may contain a full collection).
+model Garment {
+  id                   String               @id @default(uuid())
+  projectId            String
+  templateId           String
+  name                 String
+  fit                  String
+  size                 String
+  /// Garment-specific finished measurements (JSONB, keyed by MeasurementDefinition.key).
+  measurements         Json
+  colorHex             String
+  fabricId             String?
+  fabricOverrides      Json                 @default("{}")
+  measurementProfileId String?
+  project              Project              @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  template             GarmentTemplate      @relation(fields: [templateId], references: [id])
+  fabric               Fabric?              @relation(fields: [fabricId], references: [id])
+  measurementProfile   MeasurementProfile?  @relation(fields: [measurementProfileId], references: [id])
+  patternPieces        PatternPiece[]
+  sewingRelationships  SewingRelationship[]
+  designLayers         DesignLayer[]
+  billOfMaterials      BillOfMaterials?
+}
+
+model MeasurementProfile {
+  id        String    @id @default(uuid())
+  name      String
+  fit       String
+  unit      String    @default("cm")
+  values    Json
+  createdAt DateTime  @default(now())
+  garments  Garment[]
+}
+
+// ───────────────────────────── Pattern topology ─────────────────────────────
+
+model PatternPiece {
+  id          String         @id @default(uuid())
+  garmentId   String
+  key         String // e.g. "front"
+  name        String
+  cutCount    Int            @default(1)
+  mirrored    Boolean        @default(false)
+  grainline   Json
+  annotations Json           @default("[]")
+  garment     Garment        @relation(fields: [garmentId], references: [id], onDelete: Cascade)
+  points      PatternPoint[]
+  edges       PatternEdge[]
+
+  @@unique([garmentId, key])
+}
+
+model PatternPoint {
+  id        String       @id @default(uuid())
+  pieceId   String
+  x         Float
+  y         Float
+  kind      String       @default("corner") // corner | smooth | control | notch
+  sortOrder Int
+  piece     PatternPiece @relation(fields: [pieceId], references: [id], onDelete: Cascade)
+}
+
+model PatternEdge {
+  id            String               @id @default(uuid())
+  pieceId       String
+  key           String // e.g. "side-left"
+  name          String
+  /// Ordered point ids / bezier control data.
+  geometry      Json
+  seamAllowance Float                @default(1)
+  piece         PatternPiece         @relation(fields: [pieceId], references: [id], onDelete: Cascade)
+  sewingAsA     SewingRelationship[] @relation("EdgeA")
+  sewingAsB     SewingRelationship[] @relation("EdgeB")
+
+  @@unique([pieceId, key])
+}
+
+model SewingRelationship {
+  id        String      @id @default(uuid())
+  garmentId String
+  edgeAId   String
+  edgeBId   String
+  direction String      @default("same")
+  stitch    Json        @default("{}")
+  garment   Garment     @relation(fields: [garmentId], references: [id], onDelete: Cascade)
+  edgeA     PatternEdge @relation("EdgeA", fields: [edgeAId], references: [id], onDelete: Cascade)
+  edgeB     PatternEdge @relation("EdgeB", fields: [edgeBId], references: [id], onDelete: Cascade)
+}
+
+// ───────────────────────────── Materials ─────────────────────────────
+
+model Fabric {
+  id             String            @id // system ids like "cotton", or cuid for org fabrics
+  organizationId String?
+  name           String
+  composition    String
+  description    String
+  defaultColor   String
+  textureKey     String?
+  createdAt      DateTime          @default(now())
+  organization   Organization?     @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  properties     FabricProperties?
+  garments       Garment[]
+}
+
+model FabricProperties {
+  fabricId       String @id
+  /// Rendering-only properties (roughness, sheen, texture kind …)
+  visual         Json
+  /// Simulation & costing properties
+  gsm            Float
+  thicknessMm    Float
+  stretchPercent Float
+  elasticity     Float
+  stiffness      Float
+  drape          Float
+  friction       Float
+  fabric         Fabric @relation(fields: [fabricId], references: [id], onDelete: Cascade)
+}
+
+// ───────────────────────────── Design ─────────────────────────────
+
+enum AssetKind {
+  LOGO
+  ARTWORK
+  TEXTURE
+  PATTERN
+  FABRIC
+  REFERENCE
+  MODEL
+}
+
+model AssetFolder {
+  id             String         @id @default(uuid())
+  organizationId String
+  name           String
+  createdAt      DateTime       @default(now())
+  organization   Organization   @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  assets         ArtworkAsset[]
+
+  @@unique([organizationId, name])
+}
+
+/// A customer upload (the platform's "Asset" entity). Table name kept for existing data.
+model ArtworkAsset {
+  id             String        @id @default(uuid())
+  organizationId String
+  projectId      String?
+  folderId       String?
+  uploadedById   String
+  kind           AssetKind     @default(ARTWORK)
+  name           String
+  mimeType       String
+  sizeBytes      Int
+  width          Int
+  height         Int
+  /// Object-storage key; never the binary itself.
+  storageKey     String
+  deletedAt      DateTime?
+  createdAt      DateTime      @default(now())
+  organization   Organization  @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  project        Project?      @relation(fields: [projectId], references: [id], onDelete: SetNull)
+  folder         AssetFolder?  @relation(fields: [folderId], references: [id], onDelete: SetNull)
+  uploadedBy     User          @relation(fields: [uploadedById], references: [id])
+  layers         DesignLayer[]
+
+  @@index([organizationId, createdAt])
+}
+
+model DesignLayer {
+  id        String        @id @default(uuid())
+  garmentId String
+  assetId   String?
+  kind      String // image | text
+  panelId   String
+  zoneKey   String?
+  sortOrder Int
+  /// LayerTransform + text props + technique (JSONB).
+  data      Json
+  garment   Garment       @relation(fields: [garmentId], references: [id], onDelete: Cascade)
+  asset     ArtworkAsset? @relation(fields: [assetId], references: [id], onDelete: SetNull)
+}
+
+// ───────────────────────────── Avatars & simulation ─────────────────────────────
+
+model Avatar {
+  id               String            @id @default(uuid())
+  organizationId   String
+  createdById      String
+  name             String
+  bodyType         String
+  modelKey         String?
+  createdAt        DateTime          @default(now())
+  organization     Organization      @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  createdBy        User              @relation(fields: [createdById], references: [id])
+  bodyMeasurements BodyMeasurements?
+}
+
+model BodyMeasurements {
+  avatarId String @id
+  unit     String @default("cm")
+  /// chest, waist, hip, shoulderWidth, armLength, … (cm)
+  values   Json
+  avatar   Avatar @relation(fields: [avatarId], references: [id], onDelete: Cascade)
+}
+
+enum JobStatus {
+  QUEUED
+  RUNNING
+  SUCCEEDED
+  FAILED
+  CANCELLED
+}
+
+model SimulationJob {
+  id         String             @id @default(uuid())
+  projectId  String
+  status     JobStatus          @default(QUEUED)
+  params     Json
+  progress   Float              @default(0)
+  error      String?
+  createdAt  DateTime           @default(now())
+  finishedAt DateTime?
+  project    Project            @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  results    SimulationResult[]
+}
+
+model SimulationResult {
+  id        String        @id @default(uuid())
+  jobId     String
+  /// Object-storage key of the draped mesh / cache.
+  meshKey   String
+  metrics   Json          @default("{}")
+  createdAt DateTime      @default(now())
+  job       SimulationJob @relation(fields: [jobId], references: [id], onDelete: Cascade)
+}
+
+// ───────────────────────────── Manufacturing ─────────────────────────────
+
+model TechnicalPack {
+  id        String   @id @default(uuid())
+  projectId String
+  version   Int
+  data      Json
+  fileKey   String?
+  createdAt DateTime @default(now())
+  project   Project  @relation(fields: [projectId], references: [id], onDelete: Cascade)
+
+  @@unique([projectId, version])
+}
+
+model BillOfMaterials {
+  id        String  @id @default(uuid())
+  garmentId String  @unique
+  /// [{ item, supplier, quantity, unit, unitCost }]
+  lines     Json
+  currency  String  @default("USD")
+  garment   Garment @relation(fields: [garmentId], references: [id], onDelete: Cascade)
+}
+
+model ExportJob {
+  id            String    @id @default(uuid())
+  projectId     String
+  requestedById String?
+  /// techpack-pdf | pattern-svg | pattern-dxf | measurements-csv | png | jpg | glb | gltf
+  format        String
+  status        JobStatus @default(QUEUED)
+  params        Json      @default("{}")
+  fileKey       String?
+  fileName      String?
+  sizeBytes     Int?
+  attempts      Int       @default(0)
+  error         String?
+  createdAt     DateTime  @default(now())
+  startedAt     DateTime?
+  finishedAt    DateTime?
+  project       Project   @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  requestedBy   User?     @relation(fields: [requestedById], references: [id], onDelete: SetNull)
+
+  @@index([status, createdAt])
+  @@index([projectId, createdAt])
+}
+
+model AuditLog {
+  id             String        @id @default(uuid())
+  organizationId String?
+  userId         String?
+  action         String // e.g. "project.create"
+  entityType     String
+  entityId       String?
+  metadata       Json          @default("{}")
+  ip             String?
+  createdAt      DateTime      @default(now())
+  organization   Organization? @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  user           User?         @relation(fields: [userId], references: [id], onDelete: SetNull)
+
+  @@index([organizationId, createdAt])
+  @@index([createdAt])
+  @@index([action])
+}
+
+// ───────────────────────────── Billing ─────────────────────────────
+// Subscriptions belong to an organisation (the workspace that owns projects and assets).
+// Entitlements are resolved server-side from SubscriptionPlan.limits + Subscription.status.
+
+model SubscriptionPlan {
+  /// "free" | "premium"
+  id            String         @id
+  name          String
+  description   String         @default("")
+  priceCents    Int
+  currency      String         @default("USD")
+  interval      String         @default("month")
+  active        Boolean        @default(true)
+  /// Limits consumed by subscription-engine (projects, storage, uploads, exports, layers …).
+  limits        Json
+  sortOrder     Int            @default(0)
+  createdAt     DateTime       @default(now())
+  updatedAt     DateTime       @updatedAt
+  features      PlanFeature[]
+  subscriptions Subscription[]
+}
+
+/// Marketing / comparison rows for a plan (what the pricing table shows).
+model PlanFeature {
+  id        String           @id @default(uuid())
+  planId    String
+  key       String
+  label     String
+  /// "true" | "false" | free text such as "3 projects"
+  value     String
+  sortOrder Int              @default(0)
+  plan      SubscriptionPlan @relation(fields: [planId], references: [id], onDelete: Cascade)
+
+  @@unique([planId, key])
+}
+
+enum SubscriptionStatus {
+  ACTIVE
+  PAST_DUE
+  CANCELED
+  EXPIRED
+}
+
+model Subscription {
+  id                     String              @id @default(uuid())
+  organizationId         String              @unique
+  planId                 String
+  status                 SubscriptionStatus  @default(ACTIVE)
+  /// sandbox | paddle | paymongo | xendit | manual (null for Free)
+  provider               String?
+  providerSubscriptionId String?
+  priceCents             Int                 @default(0)
+  currency               String              @default("USD")
+  currentPeriodStart     DateTime?
+  currentPeriodEnd       DateTime?
+  cancelAtPeriodEnd      Boolean             @default(false)
+  canceledAt             DateTime?
+  /// After a failed renewal, paid access continues until this time.
+  graceUntil             DateTime?
+  createdAt              DateTime            @default(now())
+  updatedAt              DateTime            @updatedAt
+  organization           Organization        @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  plan                   SubscriptionPlan    @relation(fields: [planId], references: [id])
+  payments               Payment[]
+  events                 SubscriptionEvent[]
+
+  @@unique([provider, providerSubscriptionId])
+  @@index([status, currentPeriodEnd])
+}
+
+/// Append-only lifecycle history (created, renewed, payment_failed, canceled, expired, refunded …).
+model SubscriptionEvent {
+  id             String       @id @default(uuid())
+  subscriptionId String
+  type           String
+  fromStatus     String?
+  toStatus       String?
+  data           Json         @default("{}")
+  createdAt      DateTime     @default(now())
+  subscription   Subscription @relation(fields: [subscriptionId], references: [id], onDelete: Cascade)
+
+  @@index([subscriptionId, createdAt])
+  @@index([type, createdAt])
+}
+
+enum PaymentStatus {
+  PENDING
+  SUCCEEDED
+  FAILED
+  REFUNDED
+  PARTIALLY_REFUNDED
+}
+
+model Payment {
+  id                String        @id @default(uuid())
+  organizationId    String
+  subscriptionId    String?
+  provider          String
+  providerPaymentId String
+  amountCents       Int
+  refundedCents     Int           @default(0)
+  currency          String
+  status            PaymentStatus
+  failureReason     String?
+  /// Short description of the payment method (e.g. "Visa •••• 4242", "GCash"); never card data.
+  methodSummary     String?
+  paidAt            DateTime?
+  createdAt         DateTime      @default(now())
+  organization      Organization  @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  subscription      Subscription? @relation(fields: [subscriptionId], references: [id], onDelete: SetNull)
+  invoice           Invoice?
+
+  @@unique([provider, providerPaymentId])
+  @@index([organizationId, createdAt])
+  @@index([status, createdAt])
+}
+
+model Invoice {
+  id             String       @id @default(uuid())
+  organizationId String
+  paymentId      String?      @unique
+  /// Human-readable sequential number, e.g. DM-2026-000123.
+  number         String       @unique
+  amountCents    Int
+  currency       String
+  status         String // paid | void | refunded
+  description    String
+  periodStart    DateTime?
+  periodEnd      DateTime?
+  /// Provider-hosted invoice/receipt URL when the provider offers one.
+  hostedUrl      String?
+  createdAt      DateTime     @default(now())
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  payment        Payment?     @relation(fields: [paymentId], references: [id], onDelete: SetNull)
+
+  @@index([organizationId, createdAt])
+}
+
+model PaymentCustomer {
+  id                 String       @id @default(uuid())
+  organizationId     String
+  provider           String
+  providerCustomerId String
+  email              String?
+  createdAt          DateTime     @default(now())
+  organization       Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+
+  @@unique([provider, organizationId])
+  @@unique([provider, providerCustomerId])
+}
+
+/// Server-created checkout attempts. Paid access is granted only by a verified webhook, never by the redirect.
+model CheckoutSession {
+  id                String       @id @default(uuid())
+  organizationId    String
+  userId            String
+  planId            String
+  provider          String
+  providerSessionId String?
+  status            String       @default("open") // open | completed | expired | failed
+  amountCents       Int
+  currency          String
+  expiresAt         DateTime
+  completedAt       DateTime?
+  createdAt         DateTime     @default(now())
+  organization      Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+
+  @@index([organizationId, createdAt])
+}
+
+/// Every received webhook, stored before processing. (provider, eventId) makes delivery idempotent.
+model PaymentWebhook {
+  id             String    @id @default(uuid())
+  provider       String
+  eventId        String
+  type           String
+  signatureValid Boolean
+  payload        Json
+  processedAt    DateTime?
+  error          String?
+  receivedAt     DateTime  @default(now())
+
+  @@unique([provider, eventId])
+  @@index([receivedAt])
+}
+
+/// Monthly counters per organisation (exports, uploads, hi-res renders …). period = "YYYY-MM".
+model UsageRecord {
+  id             String       @id @default(uuid())
+  organizationId String
+  metric         String
+  period         String
+  quantity       Int          @default(0)
+  updatedAt      DateTime     @updatedAt
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+
+  @@unique([organizationId, metric, period])
+}
+
+// ───────────────────────────── Platform ─────────────────────────────
+
+model Notification {
+  id        String    @id @default(uuid())
+  userId    String
+  /// billing | usage | system | support | project
+  type      String
+  title     String
+  body      String    @default("")
+  link      String?
+  readAt    DateTime?
+  createdAt DateTime  @default(now())
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, readAt, createdAt])
+}
+
+enum TicketStatus {
+  OPEN
+  PENDING
+  RESOLVED
+  CLOSED
+}
+
+enum TicketPriority {
+  LOW
+  NORMAL
+  HIGH
+  URGENT
+}
+
+model SupportTicket {
+  id             String           @id @default(uuid())
+  /// Short public reference, e.g. 1042.
+  number         Int              @unique @default(autoincrement())
+  userId         String
+  organizationId String?
+  subject        String
+  /// account | billing | studio | bug | feature | content-report | other
+  category       String
+  priority       TicketPriority   @default(NORMAL)
+  status         TicketStatus     @default(OPEN)
+  /// Optional link to reported content (project / asset id) for content reports.
+  referenceType  String?
+  referenceId    String?
+  createdAt      DateTime         @default(now())
+  updatedAt      DateTime         @updatedAt
+  user           User             @relation(fields: [userId], references: [id], onDelete: Cascade)
+  organization   Organization?    @relation(fields: [organizationId], references: [id], onDelete: SetNull)
+  messages       SupportMessage[]
+
+  @@index([status, updatedAt])
+  @@index([userId, updatedAt])
+}
+
+model SupportMessage {
+  id        String        @id @default(uuid())
+  ticketId  String
+  authorId  String
+  isStaff   Boolean       @default(false)
+  body      String
+  createdAt DateTime      @default(now())
+  ticket    SupportTicket @relation(fields: [ticketId], references: [id], onDelete: Cascade)
+  author    User          @relation(fields: [authorId], references: [id], onDelete: Cascade)
+
+  @@index([ticketId, createdAt])
+}
+
+model Announcement {
+  id        String    @id @default(uuid())
+  title     String
+  body      String
+  /// info | success | warning
+  level     String    @default("info")
+  active    Boolean   @default(true)
+  startsAt  DateTime  @default(now())
+  endsAt    DateTime?
+  createdAt DateTime  @default(now())
+  updatedAt DateTime  @updatedAt
+}
+
+/// Key/value platform configuration and CMS content (keys like "billing.graceDays", "content.faq").
+model SystemSetting {
+  key         String   @id
+  value       Json
+  updatedById String?
+  updatedAt   DateTime @updatedAt
+}
+
+/// Outbound email log. In development without SMTP this is the "outbox" (nothing leaves the machine).
+model EmailMessage {
+  id        String    @id @default(uuid())
+  to        String
+  subject   String
+  text      String
+  html      String
+  template  String
+  status    String    @default("queued") // queued | sent | logged | failed
+  error     String?
+  sentAt    DateTime?
+  createdAt DateTime  @default(now())
+
+  @@index([createdAt])
+}
+
+/// Contact-form submissions from the public site.
+model ContactMessage {
+  id        String   @id @default(uuid())
+  name      String
+  email     String
+  company   String?
+  topic     String
+  message   String
+  handled   Boolean  @default(false)
+  createdAt DateTime @default(now())
+}

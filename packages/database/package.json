@@ -1,0 +1,34 @@
+{
+  "name": "@loomcad/database",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "main": "./src/index.ts",
+  "types": "./src/index.ts",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "db:start": "tsx scripts/start-db.ts",
+    "db:push": "prisma db push --skip-generate && prisma generate",
+    "db:generate": "prisma generate",
+    "db:seed": "tsx scripts/seed.ts",
+    "postinstall": "prisma generate",
+    "db:migrate": "prisma migrate deploy",
+    "db:migrate:dev": "prisma migrate dev",
+    "db:migrate:status": "prisma migrate status"
+  },
+  "dependencies": {
+    "@prisma/client": "6.19.3",
+    "@loomcad/shared-types": "*",
+    "@loomcad/garment-engine": "*",
+    "@loomcad/material-engine": "*",
+    "@loomcad/measurement-engine": "*",
+    "@loomcad/subscription-engine": "*",
+    "bcryptjs": "^3.0.2"
+  },
+  "devDependencies": {
+    "prisma": "6.19.3",
+    "embedded-postgres": "17.12.0-beta.19"
+  }
+}
